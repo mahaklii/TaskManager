@@ -7,12 +7,6 @@ pipeline {
         disableConcurrentBuilds()
     }
 
-    environment {
-        APP_IMAGE = 'task-manager:ci-node22'
-        CONTAINER_NAME = 'task-manager-ci-test'
-        APP_PORT = '3002'
-    }
-
     stages {
         stage('1 - Checkout') {
             steps {
@@ -27,36 +21,6 @@ pipeline {
                 bat 'docker --version'
                 bat 'npm ci'
                 bat 'if not exist artifacts mkdir artifacts'
-
-                script {
-                    if (env.CHANGE_ID) {
-                        echo 'Pull Request Build'
-                        env.CONTAINER_NAME = 'task-manager-pr-test'
-                        env.APP_PORT = '3002'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
-
-                    } else if (env.TAG_NAME) {
-                        echo "Release Build: ${env.TAG_NAME}"
-                        env.CONTAINER_NAME = 'task-manager-release-test'
-                        env.APP_PORT = '3004'
-                        env.APP_IMAGE = "task-manager:${env.TAG_NAME}"
-
-                    } else if (env.BRANCH_NAME == 'dev') {
-                        echo 'Development Build'
-                        env.CONTAINER_NAME = 'task-manager-dev-test'
-                        env.APP_PORT = '3003'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
-
-                    } else if (env.BRANCH_NAME?.startsWith('feature/')) {
-                        echo "Feature Branch Build: ${env.BRANCH_NAME}"
-                        env.CONTAINER_NAME = 'task-manager-feature-test'
-                        env.APP_PORT = '3005'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
-
-                    } else {
-                        error("Unsupported branch or tag: ${env.BRANCH_NAME}")
-                    }
-                }
             }
         }
 
@@ -81,10 +45,16 @@ pipeline {
                 script {
                     bat(
                         returnStatus: true,
-                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL'
+                        script: 'docker rm -f task-manager-ci-test 2>NUL'
                     )
 
-                    bat 'docker run -d --name %CONTAINER_NAME% -p %APP_PORT%:3000 %APP_IMAGE%'
+                    bat 'docker run -d --name task-manager-ci-test -p 3002:3000 task-manager:ci-node22'
+
+                    echo 'Checking Docker container status...'
+                    bat 'docker ps -a'
+
+                    echo 'Checking application logs...'
+                    bat 'docker logs task-manager-ci-test'
                 }
             }
         }
@@ -96,12 +66,21 @@ pipeline {
                 script {
                     def result = bat(
                         returnStatus: true,
-                        script: 'set PORT=%APP_PORT% && npm test > artifacts\\smoke-test.txt 2>&1'
+                        script: 'set PORT=3002 && npm test > artifacts\\smoke-test.txt 2>&1'
                     )
 
                     bat 'type artifacts\\smoke-test.txt'
 
                     if (result != 0) {
+                        echo 'Smoke test failed. Collecting Docker diagnostics...'
+                        bat(
+                            returnStatus: true,
+                            script: 'docker ps -a'
+                        )
+                        bat(
+                            returnStatus: true,
+                            script: 'docker logs task-manager-ci-test'
+                        )
                         error('SMOKE TEST FAILED')
                     }
                 }
@@ -118,7 +97,7 @@ Build: ${env.BUILD_NUMBER}
 Branch: ${env.BRANCH_NAME ?: 'N/A'}
 Pull Request: ${env.CHANGE_ID ?: 'N/A'}
 Tag: ${env.TAG_NAME ?: 'N/A'}
-Docker Image: ${env.APP_IMAGE}
+Docker Image: task-manager:ci-node22
 Result: PASSED
 """
                     )
@@ -136,7 +115,7 @@ Result: PASSED
                 script {
                     bat(
                         returnStatus: true,
-                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL'
+                        script: 'docker rm -f task-manager-ci-test 2>NUL'
                     )
                 }
             }
@@ -148,7 +127,7 @@ Result: PASSED
             script {
                 bat(
                     returnStatus: true,
-                    script: 'docker rm -f %CONTAINER_NAME% 2>NUL'
+                    script: 'docker rm -f task-manager-ci-test 2>NUL'
                 )
 
                 archiveArtifacts(
