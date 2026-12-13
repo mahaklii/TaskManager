@@ -70,13 +70,19 @@ async function runTests() {
       title: "Test Task",
       status: "In Progress",
     });
+
     expectStatus(response, 201);
+
+    if (response.body.status !== "In Progress") {
+      throw new Error("Expected status In Progress");
+    }
   });
 
   await test("Create task with default status", async () => {
     const response = await request("POST", "/api/tasks", {
       title: "Default Task",
     });
+
     expectStatus(response, 201);
 
     if (response.body.status !== "To Do") {
@@ -88,6 +94,7 @@ async function runTests() {
     const response = await request("POST", "/api/tasks", {
       status: "To Do",
     });
+
     expectStatus(response, 400);
   });
 
@@ -95,6 +102,7 @@ async function runTests() {
     const response = await request("POST", "/api/tasks", {
       title: "   ",
     });
+
     expectStatus(response, 400);
   });
 
@@ -102,6 +110,7 @@ async function runTests() {
     const response = await request("POST", "/api/tasks", {
       title: 123,
     });
+
     expectStatus(response, 400);
   });
 
@@ -110,6 +119,7 @@ async function runTests() {
       title: "Invalid Task",
       status: "Pending",
     });
+
     expectStatus(response, 400);
   });
 
@@ -118,6 +128,7 @@ async function runTests() {
       title: "Null Status Task",
       status: null,
     });
+
     expectStatus(response, 400);
   });
 
@@ -126,6 +137,7 @@ async function runTests() {
       title: "Empty Status Task",
       status: "",
     });
+
     expectStatus(response, 400);
   });
 
@@ -137,6 +149,7 @@ async function runTests() {
   });
 
   expectStatus(createdTask, 201);
+
   const taskId = createdTask.body.id;
 
   await test("Update task with valid title and status", async () => {
@@ -144,6 +157,7 @@ async function runTests() {
       title: "Updated Task",
       status: "Done",
     });
+
     expectStatus(response, 200);
 
     if (
@@ -158,6 +172,7 @@ async function runTests() {
     const response = await request("PUT", `/api/tasks/${taskId}`, {
       title: "   ",
     });
+
     expectStatus(response, 400);
   });
 
@@ -165,6 +180,7 @@ async function runTests() {
     const response = await request("PUT", `/api/tasks/${taskId}`, {
       title: 123,
     });
+
     expectStatus(response, 400);
   });
 
@@ -172,6 +188,7 @@ async function runTests() {
     const response = await request("PUT", `/api/tasks/${taskId}`, {
       status: "Pending",
     });
+
     expectStatus(response, 400);
   });
 
@@ -179,6 +196,7 @@ async function runTests() {
     const response = await request("PUT", `/api/tasks/${taskId}`, {
       status: null,
     });
+
     expectStatus(response, 400);
   });
 
@@ -186,6 +204,7 @@ async function runTests() {
     const response = await request("PUT", `/api/tasks/${taskId}`, {
       status: "",
     });
+
     expectStatus(response, 400);
   });
 
@@ -194,10 +213,13 @@ async function runTests() {
       const response = await request("PUT", `/api/tasks/${taskId}`, {
         status,
       });
+
       expectStatus(response, 200);
 
       if (response.body.status !== status) {
-        throw new Error(`Status ${status} was not saved correctly`);
+        throw new Error(
+          `Status ${status} was not saved correctly`
+        );
       }
     }
   });
@@ -206,6 +228,7 @@ async function runTests() {
     const response = await request("PUT", "/api/tasks/999999999", {
       title: "Unknown Task",
     });
+
     expectStatus(response, 404);
   });
 
@@ -217,4 +240,3 @@ runTests().catch((error) => {
   console.error(error.message);
   process.exit(1);
 });
-
