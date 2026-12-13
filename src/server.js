@@ -1,3 +1,4 @@
+
 const express = require("express");
 
 const {
@@ -44,13 +45,15 @@ app.get("/api/tasks/:id", (req, res) => {
 app.post("/api/tasks", (req, res) => {
   const { title, description, status } = req.body;
 
+  // Validate title
   if (typeof title !== "string" || !title.trim()) {
     return res.status(400).json({
-      message: "Title is required",
+      message: "Title is required and must be a non-empty string",
     });
   }
 
-  if (status && !VALID_STATUSES.includes(status)) {
+  // Validate status if provided
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
     return res.status(400).json({
       message: "Invalid status. Allowed values: To Do, In Progress, Done",
     });
@@ -58,24 +61,32 @@ app.post("/api/tasks", (req, res) => {
 
   const task = addTask(title.trim(), description || "");
 
-  if (status) {
+  if (status !== undefined) {
     task.status = status;
   }
 
-  res.status(201).json(task);
+  return res.status(201).json(task);
 });
 
 // Update a task
 app.put("/api/tasks/:id", (req, res) => {
   const { title, description, status } = req.body;
 
-  if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+  // Validate title if provided
+  if (
+    title !== undefined &&
+    (typeof title !== "string" || !title.trim())
+  ) {
     return res.status(400).json({
       message: "Title must be a non-empty string",
     });
   }
 
-  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+  // Validate status if provided
+  if (
+    status !== undefined &&
+    !VALID_STATUSES.includes(status)
+  ) {
     return res.status(400).json({
       message: "Invalid status. Allowed values: To Do, In Progress, Done",
     });
@@ -92,7 +103,7 @@ app.put("/api/tasks/:id", (req, res) => {
     });
   }
 
-  res.json(task);
+  return res.json(task);
 });
 
 // Delete a task
@@ -105,7 +116,7 @@ app.delete("/api/tasks/:id", (req, res) => {
     });
   }
 
-  res.json({
+  return res.json({
     message: "Task deleted successfully",
   });
 });
