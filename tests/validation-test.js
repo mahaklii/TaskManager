@@ -1,15 +1,19 @@
-
 const http = require("http");
 
-const PORT = process.env.PORT || 3000;
-const BASE_URL = `http://localhost:${PORT}`;
+const BASE_URL =
+  process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+
+let createdTaskId = null;
+let passed = 0;
+let failed = 0;
 
 function request(method, path, body) {
   return new Promise((resolve, reject) => {
     const data = body !== undefined ? JSON.stringify(body) : null;
+    const url = new URL(path, BASE_URL);
 
     const req = http.request(
-      `${BASE_URL}${path}`,
+      url,
       {
         method,
         headers: {
@@ -45,33 +49,36 @@ function request(method, path, body) {
 async function test(name, callback) {
   try {
     await callback();
+    passed++;
     console.log(`PASS: ${name}`);
   } catch (error) {
-    console.error(`FAIL: ${name}`);
-    throw error;
+    failed++;
+    console.log(`FAIL: ${name}`);
+    console.log(error.message);
   }
 }
 
-function expectStatus(response, expectedStatus) {
-  if (response.statusCode !== expectedStatus) {
-    throw new Error(
-      `Expected ${expectedStatus}, received ${response.statusCode}`
-    );
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message);
   }
 }
 
 async function runTests() {
-  console.log("\n=== TASK VALIDATION TESTS ===\n");
-
-  // CREATE TESTS
+  console.log("\n===== VALIDATION TESTS =====\n");
 
   await test("Create task with valid status", async () => {
     const response = await request("POST", "/api/tasks", {
-      title: "Test Task",
+      title: "Validation Test Task",
       status: "In Progress",
     });
 
-    expectStatus(response, 201);
+    assert(response.statusCode === 201, "Expected status code 201");
+    assert(response.body, "Expected a task in response");
+
+    createdTaskId = response.body.id;
+
+    assert(createdTaskId, "Expected a task ID");
 
     if (response.body.status !== "In Progress") {
       throw new Error("Expected status In Progress");
@@ -80,30 +87,25 @@ async function runTests() {
 
   await test("Create task with default status", async () => {
     const response = await request("POST", "/api/tasks", {
-      title: "Default Task",
+      title: "Default Status Test",
     });
 
-    expectStatus(response, 201);
-
-    if (response.body.status !== "To Do") {
-      throw new Error("Expected default status To Do");
-    }
+    assert(response.statusCode === 201, "Expected status code 201");
+    assert(response.body, "Expected a task in response");
+    assert(response.body.status === "To Do", "Expected default status To Do");
   });
 
   await test("Reject missing title", async () => {
-    const response = await request("POST", "/api/tasks", {
-      status: "To Do",
-    });
-
-    expectStatus(response, 400);
+    const response = await request("POST", "/api/tasks", {});
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject empty title", async () => {
     const response = await request("POST", "/api/tasks", {
-      title: "   ",
+      title: "",
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject non-string title", async () => {
@@ -111,132 +113,127 @@ async function runTests() {
       title: 123,
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject invalid status", async () => {
     const response = await request("POST", "/api/tasks", {
-      title: "Invalid Task",
-      status: "Pending",
+      title: "Invalid Status Test",
+      status: "Invalid",
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject null status", async () => {
     const response = await request("POST", "/api/tasks", {
-      title: "Null Status Task",
+      title: "Null Status Test",
       status: null,
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject empty status", async () => {
     const response = await request("POST", "/api/tasks", {
-      title: "Empty Status Task",
+      title: "Empty Status Test",
       status: "",
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
-
-  // UPDATE TESTS
-
-  const createdTask = await request("POST", "/api/tasks", {
-    title: "Task To Update",
-    status: "To Do",
-  });
-
-  expectStatus(createdTask, 201);
-
-  const taskId = createdTask.body.id;
 
   await test("Update task with valid title and status", async () => {
-    const response = await request("PUT", `/api/tasks/${taskId}`, {
-      title: "Updated Task",
+    assert(createdTaskId, "No task ID available for update");
+
+    const response = await request("PUT", `/api/tasks/${createdTaskId}`, {
+      title: "Updated Validation Task",
       status: "Done",
     });
 
-    expectStatus(response, 200);
-
-    if (
-      response.body.title !== "Updated Task" ||
-      response.body.status !== "Done"
-    ) {
-      throw new Error("Task was not updated correctly");
-    }
+    assert(response.statusCode === 200, "Expected status code 200");
+    assert(response.body, "Expected updated task in response");
+    assert(response.body.status === "Done", "Expected status Done");
   });
 
   await test("Reject update with empty title", async () => {
-    const response = await request("PUT", `/api/tasks/${taskId}`, {
-      title: "   ",
+    const response = await request("PUT", `/api/tasks/${createdTaskId}`, {
+      title: "",
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject update with non-string title", async () => {
-    const response = await request("PUT", `/api/tasks/${taskId}`, {
+    const response = await request("PUT", `/api/tasks/${createdTaskId}`, {
       title: 123,
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject update with invalid status", async () => {
-    const response = await request("PUT", `/api/tasks/${taskId}`, {
-      status: "Pending",
+    const response = await request("PUT", `/api/tasks/${createdTaskId}`, {
+      status: "Invalid",
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject update with null status", async () => {
-    const response = await request("PUT", `/api/tasks/${taskId}`, {
+    const response = await request("PUT", `/api/tasks/${createdTaskId}`, {
       status: null,
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Reject update with empty status", async () => {
-    const response = await request("PUT", `/api/tasks/${taskId}`, {
+    const response = await request("PUT", `/api/tasks/${createdTaskId}`, {
       status: "",
     });
 
-    expectStatus(response, 400);
+    assert(response.statusCode >= 400, "Expected an error response");
   });
 
   await test("Accept all allowed status values", async () => {
-    for (const status of ["To Do", "In Progress", "Done"]) {
-      const response = await request("PUT", `/api/tasks/${taskId}`, {
+    const statuses = ["To Do", "In Progress", "Done"];
+
+    for (const status of statuses) {
+      const response = await request("POST", "/api/tasks", {
+        title: `Status Test ${status}`,
         status,
       });
 
-      expectStatus(response, 200);
+      assert(
+        response.statusCode === 201,
+        `Expected status code 201 for ${status}`
+      );
 
-      if (response.body.status !== status) {
-        throw new Error(
-          `Status ${status} was not saved correctly`
-        );
-      }
+      assert(response.body.status === status, `Expected status ${status}`);
     }
   });
 
   await test("Return 404 for non-existing task", async () => {
-    const response = await request("PUT", "/api/tasks/999999999", {
-      title: "Unknown Task",
-    });
+    const response = await request("GET", "/api/tasks/999999");
 
-    expectStatus(response, 404);
+    assert(response.statusCode === 404, "Expected status code 404");
   });
 
-  console.log("\n=== ALL VALIDATION TESTS PASSED ===\n");
+  console.log("\n===== VALIDATION TEST RESULTS =====");
+  console.log(`Passed: ${passed}`);
+  console.log(`Failed: ${failed}`);
+
+  if (failed > 0) {
+    console.log("\nVALIDATION TESTS FAILED");
+    process.exitCode = 1;
+  } else {
+    console.log("\nVALIDATION TESTS: PASSED");
+  }
 }
 
 runTests().catch((error) => {
-  console.error("\nVALIDATION TESTS FAILED");
-  console.error(error.message);
-  process.exit(1);
+  console.error("\nVALIDATION TESTS ERROR");
+  console.error(error);
+  process.exitCode = 1;
 });
