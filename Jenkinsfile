@@ -30,10 +30,30 @@ pipeline {
 
                     env.CI_PORT = "${30000 + jobHash}"
 
+                    // Detect version tags
+                    def tagCandidate = env.TAG_NAME ?: env.BRANCH_NAME
+
+                    if (tagCandidate ==~ /^v\d+\.\d+\.\d+$/) {
+                        env.RELEASE_VERSION = tagCandidate
+                        env.DOCKER_IMAGE_NODE22 =
+                            "task-manager:${tagCandidate}"
+                        env.DOCKER_IMAGE_NODE24 =
+                            "task-manager:${tagCandidate}-node24"
+
+                        echo "VERSIONED BUILD: ${tagCandidate}"
+                    } else {
+                        env.RELEASE_VERSION = 'N/A'
+                        env.DOCKER_IMAGE_NODE22 = 'task-manager:ci-node22'
+                        env.DOCKER_IMAGE_NODE24 = 'task-manager:ci-node24'
+
+                        echo 'STANDARD CI BUILD'
+                    }
+
                     echo "Container: ${env.CI_CONTAINER_NAME}"
-                    echo "Application port: ${env.CI_PORT}"
+                    echo "Port: ${env.CI_PORT}"
                     echo "Branch: ${env.BRANCH_NAME}"
-                    echo "Pull Request: ${env.CHANGE_ID ?: 'N/A'}"
+                    echo "PR: ${env.CHANGE_ID ?: 'N/A'}"
+                    echo "Release: ${env.RELEASE_VERSION}"
                 }
 
                 bat 'node --version'
@@ -48,13 +68,17 @@ pipeline {
             parallel {
                 stage('Build Node 22') {
                     steps {
-                        bat 'docker build --build-arg NODE_VERSION=22 -t task-manager:ci-node22 .'
+                        script {
+                            bat "docker build --build-arg NODE_VERSION=22 -t ${env.DOCKER_IMAGE_NODE22} ."
+                        }
                     }
                 }
 
                 stage('Build Node 24') {
                     steps {
-                        bat 'docker build --build-arg NODE_VERSION=24 -t task-manager:ci-node24 .'
+                        script {
+                            bat "docker build --build-arg NODE_VERSION=24 -t ${env.DOCKER_IMAGE_NODE24} ."
+                        }
                     }
                 }
             }
@@ -68,7 +92,7 @@ pipeline {
                         script: 'docker rm -f %CI_CONTAINER_NAME% 2>NUL'
                     )
 
-                    bat 'docker run -d --name %CI_CONTAINER_NAME% -p %CI_PORT%:3000 task-manager:ci-node22'
+                    bat "docker run -d --name %CI_CONTAINER_NAME% -p %CI_PORT%:3000 ${env.DOCKER_IMAGE_NODE22}"
                 }
             }
         }
@@ -114,8 +138,9 @@ Build: ${env.BUILD_NUMBER}
 Job: ${env.JOB_NAME}
 Branch: ${env.BRANCH_NAME ?: 'N/A'}
 Pull Request: ${env.CHANGE_ID ?: 'N/A'}
-Tag: ${env.TAG_NAME ?: 'N/A'}
-Docker Image: task-manager:ci-node22
+Release Version: ${env.RELEASE_VERSION}
+Node 22 Image: ${env.DOCKER_IMAGE_NODE22}
+Node 24 Image: ${env.DOCKER_IMAGE_NODE24}
 Container: ${env.CI_CONTAINER_NAME}
 Port: ${env.CI_PORT}
 Result: PASSED
@@ -154,7 +179,6 @@ Result: PASSED
                 )
             }
         }
-
 
         success {
             echo 'CI/CD PIPELINE: PASSED'
