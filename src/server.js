@@ -12,6 +12,8 @@ const app = express();
 
 app.use(express.json());
 
+const VALID_STATUSES = ["To Do", "In Progress", "Done"];
+
 // Health Check
 app.get("/health", (req, res) => {
   res.status(200).json({
@@ -40,22 +42,49 @@ app.get("/api/tasks/:id", (req, res) => {
 
 // Create a new task
 app.post("/api/tasks", (req, res) => {
-  const { title, description } = req.body;
+  const { title, description, status } = req.body;
 
-  if (!title) {
+  if (typeof title !== "string" || !title.trim()) {
     return res.status(400).json({
       message: "Title is required",
     });
   }
 
-  const task = addTask(title, description || "");
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    return res.status(400).json({
+      message: "Invalid status. Allowed values: To Do, In Progress, Done",
+    });
+  }
+
+  const task = addTask(title.trim(), description || "");
+
+  if (status !== undefined) {
+    task.status = status;
+  }
 
   res.status(201).json(task);
 });
 
 // Update a task
 app.put("/api/tasks/:id", (req, res) => {
-  const task = updateTask(req.params.id, req.body);
+  const { title, description, status } = req.body;
+
+  if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+    return res.status(400).json({
+      message: "Title must be a non-empty string",
+    });
+  }
+
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    return res.status(400).json({
+      message: "Invalid status. Allowed values: To Do, In Progress, Done",
+    });
+  }
+
+  const task = updateTask(req.params.id, {
+    ...req.body,
+    title: title !== undefined ? title.trim() : undefined,
+  });
 
   if (!task) {
     return res.status(404).json({

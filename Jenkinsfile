@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -6,13 +7,8 @@ pipeline {
         disableConcurrentBuilds()
     }
 
-    environment {
-        APP_IMAGE = 'task-manager:ci-node22'
-        CONTAINER_NAME = 'task-manager-ci-test'
-        APP_PORT = '3002'
-    }
-
     stages {
+
         stage('1 - Checkout') {
             steps {
                 checkout scm
@@ -21,29 +17,30 @@ pipeline {
 
         stage('2 - Setup') {
             steps {
+                script {
+                    def safeJobName = (env.JOB_NAME ?: 'task-manager')
+                        .replaceAll('[^a-zA-Z0-9_.-]', '-')
+
+                    env.CI_CONTAINER_NAME =
+                        "task-manager-${safeJobName}-${env.BUILD_NUMBER}"
+
+                    def jobHash = Math.abs(
+                        (env.JOB_NAME ?: 'task-manager').hashCode() % 20000
+                    )
+
+                    env.CI_PORT = "${30000 + jobHash}"
+
+                    echo "Container: ${env.CI_CONTAINER_NAME}"
+                    echo "Application port: ${env.CI_PORT}"
+                    echo "Branch: ${env.BRANCH_NAME}"
+                    echo "Pull Request: ${env.CHANGE_ID ?: 'N/A'}"
+                }
+
                 bat 'node --version'
                 bat 'npm --version'
                 bat 'docker --version'
                 bat 'npm ci'
                 bat 'if not exist artifacts mkdir artifacts'
-                
-                script {
-                    if (env.CHANGE_ID) {
-                        env.CONTAINER_NAME = 'task-manager-pr-test'
-                        env.APP_PORT = '3002'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
-                    } else if (env.TAG_NAME) {
-                        env.CONTAINER_NAME = 'task-manager-release-test'
-                        env.APP_PORT = '3004'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
-                    } else if (env.BRANCH_NAME == 'dev') {
-                        env.CONTAINER_NAME = 'task-manager-dev-test'
-                        env.APP_PORT = '3003'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
-                    } else {
-                        error('Unsupported branch or tag')
-                    }
-                }
             }
         }
 
@@ -66,10 +63,12 @@ pipeline {
         stage('4 - Run Docker') {
             steps {
                 script {
-                    bat(returnStatus: true,
-                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL')
+                    bat(
+                        returnStatus: true,
+                        script: 'docker rm -f %CI_CONTAINER_NAME% 2>NUL'
+                    )
 
-                    bat 'docker run -d --name %CONTAINER_NAME% -p %APP_PORT%:3000 %APP_IMAGE%'
+                    bat 'docker run -d --name %CI_CONTAINER_NAME% -p %CI_PORT%:3000 task-manager:ci-node22'
                 }
             }
         }
@@ -81,14 +80,26 @@ pipeline {
                 script {
                     def result = bat(
                         returnStatus: true,
-                        script: 'set PORT=%APP_PORT% && npm test > artifacts\\smoke-test.txt 2>&1'
+                        script: 'set PORT=%CI_PORT% && npm test > artifacts\\smoke-test.txt 2>&1'
                     )
 
-                    bat 'type artifacts\\smoke-test.txt'
+                    bat(
+                        returnStatus: true,
+                        script: 'type artifacts\\smoke-test.txt'
+                    )
 
                     if (result != 0) {
-                        error('SMOKE TEST FAILED')
+                        echo 'Tests failed. Collecting container logs...'
+
+                        bat(
+                            returnStatus: true,
+                            script: 'docker logs %CI_CONTAINER_NAME%'
+                        )
+
+                        error('TESTS FAILED')
                     }
+
+                    echo 'ALL TESTS: PASSED'
                 }
             }
         }
@@ -100,10 +111,13 @@ pipeline {
                         file: 'artifacts/pipeline-report.txt',
                         text: """Task Manager CI/CD Pipeline
 Build: ${env.BUILD_NUMBER}
-Branch: ${env.BRANCH_NAME}
+Job: ${env.JOB_NAME}
+Branch: ${env.BRANCH_NAME ?: 'N/A'}
 Pull Request: ${env.CHANGE_ID ?: 'N/A'}
 Tag: ${env.TAG_NAME ?: 'N/A'}
-Docker Image: ${env.APP_IMAGE}
+Docker Image: task-manager:ci-node22
+Container: ${env.CI_CONTAINER_NAME}
+Port: ${env.CI_PORT}
 Result: PASSED
 """
                     )
@@ -118,10 +132,7 @@ Result: PASSED
 
         stage('7 - Cleanup') {
             steps {
-                script {
-                    bat(returnStatus: true,
-                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL')
-                }
+                echo 'Cleanup will be performed in the post section.'
             }
         }
     }
@@ -129,8 +140,12 @@ Result: PASSED
     post {
         always {
             script {
-                bat(returnStatus: true,
-                    script: 'docker rm -f %CONTAINER_NAME% 2>NUL')
+                if (env.CI_CONTAINER_NAME) {
+                    bat(
+                        returnStatus: true,
+                        script: 'docker rm -f %CI_CONTAINER_NAME% 2>NUL'
+                    )
+                }
 
                 archiveArtifacts(
                     artifacts: 'artifacts/**',
@@ -139,6 +154,7 @@ Result: PASSED
                 )
             }
         }
+
 
         success {
             echo 'CI/CD PIPELINE: PASSED'
