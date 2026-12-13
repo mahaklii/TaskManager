@@ -1,3 +1,4 @@
+
 const http = require("http");
 
 const PORT = process.env.PORT || 3000;
@@ -5,160 +6,215 @@ const BASE_URL = `http://localhost:${PORT}`;
 
 function request(method, path, body) {
   return new Promise((resolve, reject) => {
-    const url = new URL(path, BASE_URL);
+    const data = body !== undefined ? JSON.stringify(body) : null;
 
-    const options = {
-      hostname: url.hostname,
-      port: url.port,
-      path: url.pathname,
-      method,
-      headers: {
-        "Content-Type": "application/json",
+    const req = http.request(
+      `${BASE_URL}${path}`,
+      {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(data ? { "Content-Length": Buffer.byteLength(data) } : {}),
+        },
       },
-    };
+      (res) => {
+        let responseData = "";
 
-    const req = http.request(options, (res) => {
-      let data = "";
-
-      res.on("data", (chunk) => {
-        data += chunk;
-      });
-
-      res.on("end", () => {
-        let result = data;
-
-        try {
-          result = JSON.parse(data);
-        } catch (error) {
-          // Keep the original response
-        }
-
-        resolve({
-          statusCode: res.statusCode,
-          body: result,
+        res.on("data", (chunk) => {
+          responseData += chunk;
         });
-      });
-    });
+
+        res.on("end", () => {
+          try {
+            resolve({
+              statusCode: res.statusCode,
+              body: responseData ? JSON.parse(responseData) : {},
+            });
+          } catch (error) {
+            reject(error);
+          }
+        });
+      }
+    );
 
     req.on("error", reject);
-
-    if (body !== undefined) {
-      req.write(JSON.stringify(body));
-    }
-
-    req.end();
+    req.end(data);
   });
 }
 
-async function runTests() {
+async function test(name, callback) {
   try {
-    // 1. Create task with valid status
-    let response = await request("POST", "/api/tasks", {
-      title: "Validation Test",
-      description: "Testing valid status",
-      status: "Done",
-    });
-
-    if (response.statusCode !== 201 || response.body.status !== "Done") {
-      throw new Error("Valid status creation test failed");
-    }
-
-    const taskId = response.body.id;
-
-    // 2. Create task with default status
-    response = await request("POST", "/api/tasks", {
-      title: "Default Status Test",
-    });
-
-    if (response.statusCode !== 201 || response.body.status !== "To Do") {
-      throw new Error("Default status test failed");
-    }
-
-    // 3. Reject missing title
-    response = await request("POST", "/api/tasks", {
-      description: "Missing title",
-    });
-
-    if (response.statusCode !== 400) {
-      throw new Error("Missing title test failed");
-    }
-
-    // 4. Reject empty title
-    response = await request("POST", "/api/tasks", {
-      title: "   ",
-    });
-
-    if (response.statusCode !== 400) {
-      throw new Error("Empty title test failed");
-    }
-
-    // 5. Reject invalid title type
-    response = await request("POST", "/api/tasks", {
-      title: 123,
-    });
-
-    if (response.statusCode !== 400) {
-      throw new Error("Invalid title type test failed");
-    }
-
-    // 6. Reject invalid status
-    for (const status of ["Pending", null, ""]) {
-      response = await request("POST", "/api/tasks", {
-        title: "Invalid Status Test",
-        status,
-      });
-
-      if (response.statusCode !== 400) {
-        throw new Error(`Invalid status test failed for: ${status}`);
-      }
-    }
-
-    // 7. Update task with valid status
-    response = await request("PUT", `/api/tasks/${taskId}`, {
-      title: "Updated Validation Test",
-      status: "In Progress",
-    });
-
-    if (response.statusCode !== 200 || response.body.status !== "In Progress") {
-      throw new Error("Valid update test failed");
-    }
-
-    // 8. Reject invalid update statuses
-    for (const status of ["Pending", null, ""]) {
-      response = await request("PUT", `/api/tasks/${taskId}`, {
-        status,
-      });
-
-      if (response.statusCode !== 400) {
-        throw new Error(`Invalid update status test failed for: ${status}`);
-      }
-    }
-
-    // 9. Reject empty title during update
-    response = await request("PUT", `/api/tasks/${taskId}`, {
-      title: "   ",
-    });
-
-    if (response.statusCode !== 400) {
-      throw new Error("Empty update title test failed");
-    }
-
-    // 10. Reject non-existing task
-    response = await request("PUT", "/api/tasks/999999999", {
-      status: "Done",
-    });
-
-    if (response.statusCode !== 404) {
-      throw new Error("Non-existing task test failed");
-    }
-
-    console.log("ALL VALIDATION TESTS PASSED");
-    process.exit(0);
+    await callback();
+    console.log(`PASS: ${name}`);
   } catch (error) {
-    console.error("VALIDATION TEST: FAILED");
-    console.error(error.message);
-    process.exit(1);
+    console.error(`FAIL: ${name}`);
+    throw error;
   }
 }
 
-runTests();
+function expectStatus(response, expectedStatus) {
+  if (response.statusCode !== expectedStatus) {
+    throw new Error(
+      `Expected ${expectedStatus}, received ${response.statusCode}`
+    );
+  }
+}
+
+async function runTests() {
+  console.log("\n=== TASK VALIDATION TESTS ===\n");
+
+  // CREATE TESTS
+
+  await test("Create task with valid status", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: "Test Task",
+      status: "In Progress",
+    });
+    expectStatus(response, 201);
+  });
+
+  await test("Create task with default status", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: "Default Task",
+    });
+    expectStatus(response, 201);
+
+    if (response.body.status !== "To Do") {
+      throw new Error("Expected default status To Do");
+    }
+  });
+
+  await test("Reject missing title", async () => {
+    const response = await request("POST", "/api/tasks", {
+      status: "To Do",
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject empty title", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: "   ",
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject non-string title", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: 123,
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject invalid status", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: "Invalid Task",
+      status: "Pending",
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject null status", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: "Null Status Task",
+      status: null,
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject empty status", async () => {
+    const response = await request("POST", "/api/tasks", {
+      title: "Empty Status Task",
+      status: "",
+    });
+    expectStatus(response, 400);
+  });
+
+  // UPDATE TESTS
+
+  const createdTask = await request("POST", "/api/tasks", {
+    title: "Task To Update",
+    status: "To Do",
+  });
+
+  expectStatus(createdTask, 201);
+  const taskId = createdTask.body.id;
+
+  await test("Update task with valid title and status", async () => {
+    const response = await request("PUT", `/api/tasks/${taskId}`, {
+      title: "Updated Task",
+      status: "Done",
+    });
+    expectStatus(response, 200);
+
+    if (
+      response.body.title !== "Updated Task" ||
+      response.body.status !== "Done"
+    ) {
+      throw new Error("Task was not updated correctly");
+    }
+  });
+
+  await test("Reject update with empty title", async () => {
+    const response = await request("PUT", `/api/tasks/${taskId}`, {
+      title: "   ",
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject update with non-string title", async () => {
+    const response = await request("PUT", `/api/tasks/${taskId}`, {
+      title: 123,
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject update with invalid status", async () => {
+    const response = await request("PUT", `/api/tasks/${taskId}`, {
+      status: "Pending",
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject update with null status", async () => {
+    const response = await request("PUT", `/api/tasks/${taskId}`, {
+      status: null,
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Reject update with empty status", async () => {
+    const response = await request("PUT", `/api/tasks/${taskId}`, {
+      status: "",
+    });
+    expectStatus(response, 400);
+  });
+
+  await test("Accept all allowed status values", async () => {
+    for (const status of ["To Do", "In Progress", "Done"]) {
+      const response = await request("PUT", `/api/tasks/${taskId}`, {
+        status,
+      });
+      expectStatus(response, 200);
+
+      if (response.body.status !== status) {
+        throw new Error(`Status ${status} was not saved correctly`);
+      }
+    }
+  });
+
+  await test("Return 404 for non-existing task", async () => {
+    const response = await request("PUT", "/api/tasks/999999999", {
+      title: "Unknown Task",
+    });
+    expectStatus(response, 404);
+  });
+
+  console.log("\n=== ALL VALIDATION TESTS PASSED ===\n");
+}
+
+runTests().catch((error) => {
+  console.error("\nVALIDATION TESTS FAILED");
+  console.error(error.message);
+  process.exit(1);
+});
+
