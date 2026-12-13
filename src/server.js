@@ -50,7 +50,7 @@ app.post("/api/tasks", (req, res) => {
     });
   }
 
-  if (status && !VALID_STATUSES.includes(status)) {
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
     return res.status(400).json({
       message: "Invalid status. Allowed values: To Do, In Progress, Done",
     });
@@ -58,7 +58,7 @@ app.post("/api/tasks", (req, res) => {
 
   const task = addTask(title.trim(), description || "");
 
-  if (status) {
+  if (status !== undefined) {
     task.status = status;
   }
 
