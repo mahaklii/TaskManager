@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -26,22 +27,34 @@ pipeline {
                 bat 'docker --version'
                 bat 'npm ci'
                 bat 'if not exist artifacts mkdir artifacts'
-                
+
                 script {
                     if (env.CHANGE_ID) {
+                        echo 'Pull Request Build'
                         env.CONTAINER_NAME = 'task-manager-pr-test'
                         env.APP_PORT = '3002'
                         env.APP_IMAGE = 'task-manager:ci-node22'
+
                     } else if (env.TAG_NAME) {
+                        echo "Release Build: ${env.TAG_NAME}"
                         env.CONTAINER_NAME = 'task-manager-release-test'
                         env.APP_PORT = '3004'
-                        env.APP_IMAGE = 'task-manager:ci-node22'
+                        env.APP_IMAGE = "task-manager:${env.TAG_NAME}"
+
                     } else if (env.BRANCH_NAME == 'dev') {
+                        echo 'Development Build'
                         env.CONTAINER_NAME = 'task-manager-dev-test'
                         env.APP_PORT = '3003'
                         env.APP_IMAGE = 'task-manager:ci-node22'
+
+                    } else if (env.BRANCH_NAME?.startsWith('feature/')) {
+                        echo "Feature Branch Build: ${env.BRANCH_NAME}"
+                        env.CONTAINER_NAME = 'task-manager-feature-test'
+                        env.APP_PORT = '3005'
+                        env.APP_IMAGE = 'task-manager:ci-node22'
+
                     } else {
-                        error('Unsupported branch or tag')
+                        error("Unsupported branch or tag: ${env.BRANCH_NAME}")
                     }
                 }
             }
@@ -66,8 +79,10 @@ pipeline {
         stage('4 - Run Docker') {
             steps {
                 script {
-                    bat(returnStatus: true,
-                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL')
+                    bat(
+                        returnStatus: true,
+                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL'
+                    )
 
                     bat 'docker run -d --name %CONTAINER_NAME% -p %APP_PORT%:3000 %APP_IMAGE%'
                 }
@@ -100,7 +115,7 @@ pipeline {
                         file: 'artifacts/pipeline-report.txt',
                         text: """Task Manager CI/CD Pipeline
 Build: ${env.BUILD_NUMBER}
-Branch: ${env.BRANCH_NAME}
+Branch: ${env.BRANCH_NAME ?: 'N/A'}
 Pull Request: ${env.CHANGE_ID ?: 'N/A'}
 Tag: ${env.TAG_NAME ?: 'N/A'}
 Docker Image: ${env.APP_IMAGE}
@@ -119,8 +134,10 @@ Result: PASSED
         stage('7 - Cleanup') {
             steps {
                 script {
-                    bat(returnStatus: true,
-                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL')
+                    bat(
+                        returnStatus: true,
+                        script: 'docker rm -f %CONTAINER_NAME% 2>NUL'
+                    )
                 }
             }
         }
@@ -129,8 +146,10 @@ Result: PASSED
     post {
         always {
             script {
-                bat(returnStatus: true,
-                    script: 'docker rm -f %CONTAINER_NAME% 2>NUL')
+                bat(
+                    returnStatus: true,
+                    script: 'docker rm -f %CONTAINER_NAME% 2>NUL'
+                )
 
                 archiveArtifacts(
                     artifacts: 'artifacts/**',
